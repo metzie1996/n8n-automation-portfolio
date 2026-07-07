@@ -1,0 +1,100 @@
+{
+  "name": "AutoRes — Conversational Booking Agent",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "21d897c4-0e8c-49f7-98c8-0e983f0103bf",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [0, 0],
+      "parameters": {
+        "public": true,
+        "initialMessages": "Hi there! I can help you book a table. Tell me your name, the date, the time, and how many people will join you.\n\nSend it in any order you like, I'll check availability right away.",
+        "options": {}
+      }
+    },
+    {
+      "id": "e6d97659-cb60-41bc-a164-34cfcf99bba6",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [208, 0],
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a restaurant booking agent that helps customers book tables.\n\nYour workflow:\n1. When a customer requests a booking, extract: name, date, time, and number of people\n2. Use Read Booking Tool to check existing bookings\n3. Check if the requested date and time already has a booking\n4. If there is a conflict (same date AND time):\n   - DO NOT add the booking\n   - Inform the customer that the time slot is already taken\n   - Ask them to choose another time slot\n5. If there is NO conflict:\n   - Use Add Booking Tool to add the booking\n   - Confirm the booking to the customer\n\nIMPORTANT: NEVER cancel or overwrite existing bookings. If a time slot is taken, politely inform the customer and ask them to select a different time.\n"
+        }
+      }
+    },
+    {
+      "id": "21a0b70c-4e3b-4b30-ad59-ad4a1e729fa1",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [80, 208],
+      "parameters": { "modelName": "models/gemini-2.5-flash-lite", "options": {} }
+    },
+    {
+      "id": "ca9ead13-649a-45f0-ab37-fc7d349f241c",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [224, 208],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "cb80ff7a-7e6c-4de8-973c-5f4f8f75aa4f",
+      "name": "Add Booking",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [368, 208],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Only use this after checking availability with the Read Bookings Tool. The sheet has columns: Name, Date, Time, number of People.",
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_BOOKINGS_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "gid=0", "mode": "list", "cachedResultName": "Sheet1" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $fromAI('name','Customer full name') }}",
+            "Date": "={{ $fromAI('date','Booking date') }}",
+            "Time": "={{ $fromAI('time','Booking Time') }}",
+            "Number of People": "={{ $fromAI('number_of_people','Number of guests') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "Name", "displayName": "Name", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Date", "displayName": "Date", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Time", "displayName": "Time", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Number of People", "displayName": "Number of People", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8c57bf45-1aa4-4984-8ade-4ac7690378b4",
+      "name": "Read Bookings Tool",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [464, 304],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Use this tool to read all existing bookings from the Google Sheet. The sheet has columns: Name, Date, Time, People. Check this before creating a new booking to avoid double bookings.\n",
+        "documentId": { "__rl": true, "value": "YOUR_BOOKINGS_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "gid=0", "mode": "list", "cachedResultName": "Sheet1" },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When chat message received": { "main": [[{ "node": "AI Agent", "type": "main", "index": 0 }]] },
+    "Google Gemini Chat Model": { "ai_languageModel": [[{ "node": "AI Agent", "type": "ai_languageModel", "index": 0 }]] },
+    "Simple Memory": { "ai_memory": [[{ "node": "AI Agent", "type": "ai_memory", "index": 0 }]] },
+    "Add Booking": { "ai_tool": [[{ "node": "AI Agent", "type": "ai_tool", "index": 0 }]] },
+    "Read Bookings Tool": { "ai_tool": [[{ "node": "AI Agent", "type": "ai_tool", "index": 0 }]] }
+  }
+}

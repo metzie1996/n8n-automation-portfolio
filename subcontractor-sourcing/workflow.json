@@ -1,0 +1,207 @@
+{
+  "name": "Subcontractor Sourcing — Federal Past Performance",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "e384d30d-6a43-4cf6-935b-8c5059c28102",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 100],
+      "parameters": {}
+    },
+    {
+      "id": "573e00f9-03ac-42a1-b458-00e80691ba47",
+      "name": "Weekly Monday 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 320],
+      "parameters": {
+        "rule": { "interval": [{ "field": "weeks", "weeksInterval": 1, "triggerAtDay": [1], "triggerAtHour": 8, "triggerAtMinute": 0 }] }
+      }
+    },
+    {
+      "id": "5b57257c-3991-41fe-80de-b842742f7c08",
+      "name": "Fetch Existing CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [240, 210],
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableTokenApi",
+        "base": { "__rl": true, "mode": "id", "value": "YOUR_AIRTABLE_BASE_ID" },
+        "table": { "__rl": true, "mode": "id", "value": "YOUR_SUBCONTRACTOR_TABLE_ID" },
+        "returnAll": true,
+        "options": { "fields": ["Company Name", "Website"] }
+      }
+    },
+    {
+      "id": "7a9783e7-f8bf-4100-9979-9a97bbb23994",
+      "name": "Search USASpending - Facilities",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [480, 90],
+      "executeOnce": true,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"filters\":{\"award_type_codes\":[\"A\",\"B\",\"C\",\"D\"],\"naics_codes\":[\"561210\"],\"recipient_type_names\":[\"small_business\"],\"place_of_performance_locations\":[{\"country\":\"USA\",\"state\":\"PA\"}],\"time_period\":[{\"start_date\":\"2021-01-01\",\"end_date\":\"2026-12-31\"}]},\"fields\":[\"Award ID\",\"Recipient Name\",\"Awarding Agency\",\"naics_code\",\"naics_description\",\"Place of Performance State Code\",\"Award Amount\"],\"page\":1,\"limit\":25,\"sort\":\"Award Amount\",\"order\":\"desc\"}",
+        "options": { "response": { "response": { "neverError": true } } }
+      }
+    },
+    {
+      "id": "c149e35b-27aa-4209-8459-63aca87b19ef",
+      "name": "Search USASpending - Consulting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [480, 330],
+      "executeOnce": true,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"filters\":{\"award_type_codes\":[\"A\",\"B\",\"C\",\"D\"],\"naics_codes\":[\"541611\"],\"recipient_type_names\":[\"small_business\"],\"time_period\":[{\"start_date\":\"2021-01-01\",\"end_date\":\"2026-12-31\"}]},\"fields\":[\"Award ID\",\"Recipient Name\",\"Awarding Agency\",\"naics_code\",\"naics_description\",\"Place of Performance State Code\",\"Award Amount\"],\"page\":1,\"limit\":50,\"sort\":\"Award Amount\",\"order\":\"desc\"}",
+        "options": { "response": { "response": { "neverError": true } } }
+      }
+    },
+    {
+      "id": "82e2b7eb-c5f4-4e42-a672-e3b75b421e68",
+      "name": "Merge Search Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [720, 210],
+      "parameters": { "mode": "append", "numberInputs": 2 }
+    },
+    {
+      "id": "8b00284b-a5bc-4df0-93ea-e6abdf43f8b1",
+      "name": "Normalize & Dedupe Prospects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 210],
+      "alwaysOutputData": true,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst facItems = $('Search USASpending - Facilities').all();\nconst conItems = $('Search USASpending - Consulting').all();\nconst facResults = (facItems[0] && facItems[0].json && facItems[0].json.results) ? facItems[0].json.results : [];\nconst conResults = (conItems[0] && conItems[0].json && conItems[0].json.results) ? conItems[0].json.results : [];\n\nconst existing = $('Fetch Existing CRM').all();\nconst existingKeys = new Set();\nfor (const e of existing) {\n  const j = (e && e.json) ? e.json : {};\n  const flds = (j.fields && typeof j.fields === 'object') ? j.fields : j;\n  const nm = (flds['Company Name'] || '').toString().trim().toLowerCase();\n  if (nm) existingKeys.add(nm);\n  let ws = (flds['Website'] || '').toString().trim().toLowerCase();\n  ws = ws.replace(/^https?:\\/\\//, '').replace(/\\/$/, '');\n  if (ws) existingKeys.add(ws);\n}\n\nconst today = $now.toFormat('yyyy-MM-dd');\nconst seen = new Set();\nconst out = [];\n\nfunction pushAll(results, specialtyLabel) {\n  for (const r of results) {\n    let name = (r['Recipient Name'] || '').toString().trim();\n    if (!name) continue;\n    const upper = name.toUpperCase();\n    if (upper.indexOf('MULTIPLE RECIPIENT') !== -1) continue;\n    if (upper.indexOf('REDACTED') !== -1) continue;\n    if (upper.indexOf('MISCELLANEOUS FOREIGN') !== -1) continue;\n    const key = name.toLowerCase();\n    if (seen.has(key)) continue;\n    if (existingKeys.has(key)) continue;\n    seen.add(key);\n    const naics = (r['naics_code'] || '').toString();\n    const naicsDesc = (r['naics_description'] || '').toString();\n    let agency = r['Awarding Agency'];\n    if (agency && typeof agency === 'object') agency = agency.name || '';\n    agency = (agency || '').toString();\n    const awardId = (r['Award ID'] || '').toString();\n    const popState = (r['Place of Performance State Code'] || '').toString();\n    const parts = ['Sourced from USASpending.gov federal award records.'];\n    if (naicsDesc) parts.push('Holds/held federal contract(s) for ' + naicsDesc + ' (NAICS ' + naics + ').');\n    if (agency) parts.push('Awarding agency: ' + agency + '.');\n    if (awardId) parts.push('Sample Award ID: ' + awardId + '.');\n    if (popState) parts.push('Place of performance: ' + popState + '.');\n    parts.push('Auto-imported ' + today + '. No contact details available from this source - verify before outreach.');\n    out.push({ json: {\n      companyName: name,\n      specialty: [specialtyLabel],\n      specialtyLabel: specialtyLabel,\n      naics: naics,\n      location: popState,\n      pastPerformance: true,\n      notes: parts.join(' ')\n    } });\n  }\n}\n\npushAll(facResults, 'Facilities Support');\npushAll(conResults, 'Management Consulting');\n\nreturn out;\n"
+      }
+    },
+    {
+      "id": "7c04f31c-84ad-4402-8eab-4c5a5fd8fe28",
+      "name": "Has New Prospects?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1160, 210],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "leftValue": "={{ $json.companyName }}", "operator": { "type": "string", "operation": "notEmpty" }, "rightValue": "" }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "a2bf7c0c-84de-41f1-b240-77a215c7c7c8",
+      "name": "Add Prospects to CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [1400, 110],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableTokenApi",
+        "base": { "__rl": true, "mode": "id", "value": "YOUR_AIRTABLE_BASE_ID" },
+        "table": { "__rl": true, "mode": "id", "value": "YOUR_SUBCONTRACTOR_TABLE_ID" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Company Name": "={{ $json.companyName }}",
+            "Specialty": "={{ $json.specialty }}",
+            "NAICS": "={{ $json.naics }}",
+            "Status": "Prospect",
+            "Federal Past Performance": "={{ $json.pastPerformance }}",
+            "Location": "={{ $json.location }}",
+            "Notes": "={{ $json.notes }}"
+          }
+        },
+        "options": { "typecast": true }
+      }
+    },
+    {
+      "id": "66743ab1-64ed-4f8b-bcab-43cb516c8128",
+      "name": "No New Prospects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 330],
+      "parameters": { "mode": "runOnceForAllItems", "jsCode": "return [{ json: { companyName: \"\" } }];" }
+    },
+    {
+      "id": "60bb7fc7-d6d5-463d-8f15-7d81b7faa898",
+      "name": "Merge Outcome",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [1620, 210],
+      "parameters": { "mode": "append", "numberInputs": 2 }
+    },
+    {
+      "id": "217a2f0a-1722-455d-a152-5de9d336e9cf",
+      "name": "Build Email Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1840, 210],
+      "executeOnce": true,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst created = $('Normalize & Dedupe Prospects').all().filter(function (i) { return i && i.json && i.json.companyName; });\nconst bySpec = {};\nfor (const i of created) {\n  const s = i.json.specialtyLabel || 'Other';\n  if (!bySpec[s]) bySpec[s] = [];\n  bySpec[s].push(i.json);\n}\nconst today = $now.toFormat('LLLL d, yyyy');\nlet html = '<h2>Subcontractor Prospecting Summary &mdash; ' + today + '</h2>';\nhtml += '<p><strong>' + created.length + '</strong> new prospect(s) added to the Subcontractor CRM with Status = Prospect.</p>';\nconst order = ['Facilities Support', 'Management Consulting'];\nconst specs = order.filter(function (s) { return bySpec[s]; }).concat(Object.keys(bySpec).filter(function (s) { return order.indexOf(s) === -1; }));\nfor (const s of specs) {\n  const list = bySpec[s];\n  html += '<h3>' + s + ' (' + list.length + ')</h3><ul>';\n  for (const c of list) {\n    html += '<li><strong>' + c.companyName + '</strong>' + (c.location ? ' &mdash; ' + c.location : '') + (c.naics ? ' &middot; NAICS ' + c.naics : '') + '</li>';\n  }\n  html += '</ul>';\n}\nif (created.length === 0) {\n  html += '<p>No new prospects this run &mdash; all matches were already in the CRM.</p>';\n}\nhtml += '<p style=\"color:#888;font-size:12px\">Source: USASpending.gov federal award records. Contact name/email/phone/website were left blank where the source did not provide them (no fabricated data).</p>';\nconst subject = 'Subcontractor CRM: ' + created.length + ' new prospect(s) - ' + today;\nreturn [{ json: { subject: subject, html: html, newCount: created.length } }];\n"
+      }
+    },
+    {
+      "id": "923fac58-d58e-4afe-b48d-b2dba5a21c4f",
+      "name": "Email Summary",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [2060, 210],
+      "executeOnce": true,
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": { "appendAttribution": false }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Test Trigger": { "main": [[{ "node": "Fetch Existing CRM", "type": "main", "index": 0 }]] },
+    "Weekly Monday 8am": { "main": [[{ "node": "Fetch Existing CRM", "type": "main", "index": 0 }]] },
+    "Fetch Existing CRM": {
+      "main": [[
+        { "node": "Search USASpending - Facilities", "type": "main", "index": 0 },
+        { "node": "Search USASpending - Consulting", "type": "main", "index": 0 }
+      ]]
+    },
+    "Search USASpending - Facilities": { "main": [[{ "node": "Merge Search Results", "type": "main", "index": 0 }]] },
+    "Search USASpending - Consulting": { "main": [[{ "node": "Merge Search Results", "type": "main", "index": 1 }]] },
+    "Merge Search Results": { "main": [[{ "node": "Normalize & Dedupe Prospects", "type": "main", "index": 0 }]] },
+    "Normalize & Dedupe Prospects": { "main": [[{ "node": "Has New Prospects?", "type": "main", "index": 0 }]] },
+    "Has New Prospects?": {
+      "main": [
+        [{ "node": "Add Prospects to CRM", "type": "main", "index": 0 }],
+        [{ "node": "No New Prospects", "type": "main", "index": 0 }]
+      ]
+    },
+    "Add Prospects to CRM": { "main": [[{ "node": "Merge Outcome", "type": "main", "index": 0 }]] },
+    "No New Prospects": { "main": [[{ "node": "Merge Outcome", "type": "main", "index": 1 }]] },
+    "Merge Outcome": { "main": [[{ "node": "Build Email Summary", "type": "main", "index": 0 }]] },
+    "Build Email Summary": { "main": [[{ "node": "Email Summary", "type": "main", "index": 0 }]] }
+  }
+}

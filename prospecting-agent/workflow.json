@@ -1,0 +1,229 @@
+{
+  "name": "Prospecting Agent — Daily Lead Gen",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "42ff5590-a445-4905-bb40-d1303b343a38",
+      "name": "Daily 8am Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [-240, 144],
+      "parameters": { "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }] } }
+    },
+    {
+      "id": "3ab2185c-0eb6-44bc-931e-1d11f04edef4",
+      "name": "Search Apollo - Roofing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [0, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/v1/mixed_people/search",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Cache-Control", "value": "no-cache" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"api_key\": \"YOUR_APOLLO_API_KEY\",\n  \"q_organization_keyword_tags\": [\"roofing\"],\n  \"person_titles\": [\"owner\", \"president\", \"CEO\", \"general manager\"],\n  \"per_page\": 25,\n  \"page\": 1\n}",
+        "options": {}
+      }
+    },
+    {
+      "id": "278b0c5e-0d20-4f68-a59f-76dd4cca08b3",
+      "name": "Search Apollo - HVAC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [0, 144],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/v1/mixed_people/search",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Cache-Control", "value": "no-cache" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"api_key\": \"YOUR_APOLLO_API_KEY\",\n  \"q_organization_keyword_tags\": [\"HVAC\", \"heating\", \"cooling\"],\n  \"person_titles\": [\"owner\", \"president\", \"CEO\", \"general manager\"],\n  \"per_page\": 25,\n  \"page\": 1\n}",
+        "options": {}
+      }
+    },
+    {
+      "id": "4f27f75c-1469-4ffe-a9c3-fd92a551c1eb",
+      "name": "Search Apollo - Med Spas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [0, 288],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/v1/mixed_people/search",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Cache-Control", "value": "no-cache" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"api_key\": \"YOUR_APOLLO_API_KEY\",\n  \"q_organization_keyword_tags\": [\"med spa\", \"aesthetics\", \"medspa\"],\n  \"person_titles\": [\"owner\", \"medical director\", \"CEO\", \"founder\"],\n  \"per_page\": 25,\n  \"page\": 1\n}",
+        "options": {}
+      }
+    },
+    {
+      "id": "2771b061-b6c6-4167-934a-145f0d9f5f80",
+      "name": "Search Apollo - Real Estate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [0, 432],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/v1/mixed_people/search",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Cache-Control", "value": "no-cache" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"api_key\": \"YOUR_APOLLO_API_KEY\",\n  \"q_organization_keyword_tags\": [\"real estate\", \"realtor\", \"brokerage\"],\n  \"person_titles\": [\"owner\", \"broker\", \"team lead\", \"founder\"],\n  \"per_page\": 25,\n  \"page\": 1\n}",
+        "options": {}
+      }
+    },
+    {
+      "id": "06436523-0d16-4809-8bb7-aef20b2e0f4b",
+      "name": "Merge All Leads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [272, 224],
+      "parameters": { "mode": "append", "numberInputs": 4 }
+    },
+    {
+      "id": "6377d7b4-2103-41a8-8a4c-2b6f84a5de20",
+      "name": "Extract Lead Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 224],
+      "parameters": {
+        "jsCode": "const results = [];\nfor (const item of items) {\n  const people = item.json.people || [];\n  for (const person of people) {\n    results.push({\n      json: {\n        firstName: person.first_name || '',\n        lastName: person.last_name || '',\n        email: (person.email) || '',\n        title: person.title || '',\n        company: person.organization?.name || '',\n        industry: person.organization?.industry || '',\n        employees: person.organization?.num_employees || '',\n        city: person.city || '',\n        state: person.state || '',\n        linkedinUrl: person.linkedin_url || '',\n        phone: person.phone_numbers?.[0]?.raw_number || ''\n      }\n    });\n  }\n}\nreturn results;"
+      }
+    },
+    {
+      "id": "2146b9cd-f95b-4660-a127-3744e6a2d36a",
+      "name": "Score Lead with Claude",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [704, 224],
+      "parameters": {
+        "text": "=Score this lead for a B2B lead generation agency. The agency helps businesses get more clients through automated outreach and appointment setting.\n\nLead details:\n- Name: {{ $json.firstName }} {{ $json.lastName }}\n- Title: {{ $json.title }}\n- Company: {{ $json.company }}\n- Industry: {{ $json.industry }}\n- Employees: {{ $json.employees }}\n- Location: {{ $json.city }}, {{ $json.state }}\n- Email available: {{ $json.email !== '' ? 'Yes' : 'No' }}\n\nReturn ONLY valid JSON in this exact format, nothing else:\n{\n  \"score\": <number 1-10>,\n  \"reason\": \"<one sentence why>\",\n  \"personalization\": \"<one sentence opener for a cold email referencing something specific about their business or role>\"\n}",
+        "options": {
+          "systemMessage": "You are a B2B lead quality analyst. You evaluate leads for a lead generation agency targeting home services (roofing, HVAC), med spas, and real estate businesses. Score leads higher if: they are decision makers (owner, CEO, founder), company has 5-50 employees (small enough to need help, big enough to pay), email is available, and they are in a growth industry. Score lower if: no email, very large company (500+), or title suggests they are not a buyer. Always return only valid JSON, no markdown, no explanation."
+        }
+      }
+    },
+    {
+      "id": "12ebc86f-4cc9-4994-a1a3-c59c5f25aafd",
+      "name": "Claude Sonnet",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1,
+      "position": [704, 400],
+      "parameters": { "model": "claude-sonnet-4-20250514", "options": {} }
+    },
+    {
+      "id": "093a211c-b079-4d82-8ceb-d70ccdc553c7",
+      "name": "Parse Claude Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 224],
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  let output = item.json.output || '{}';\n  output = output.replace(/```json|```/g, '').trim();\n  let parsed;\n  try {\n    parsed = JSON.parse(output);\n  } catch(e) {\n    parsed = { score: 0, reason: 'Parse error', personalization: '' };\n  }\n  return {\n    json: {\n      ...item.json,\n      score: parsed.score,\n      scoreReason: parsed.reason,\n      personalization: parsed.personalization\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "bab36711-2071-48e7-a6a8-253b5139faad",
+      "name": "Filter Qualified Leads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1152, 224],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict", "version": 1 },
+          "conditions": [
+            { "id": "cond-score", "leftValue": "={{ $json.score }}", "rightValue": 7, "operator": { "type": "number", "operation": "gte" } },
+            { "id": "cond-email", "leftValue": "={{ $json.email }}", "rightValue": "", "operator": { "type": "string", "operation": "notEquals" } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fbced582-17ef-4084-a1b2-6118af409a5c",
+      "name": "Add Lead to Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1360, 128],
+      "parameters": {
+        "operation": "create",
+        "base": { "value": "YOUR_AIRTABLE_BASE_ID", "mode": "id" },
+        "table": { "value": "YOUR_LEADS_TABLE_ID", "mode": "id" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Full Name": "={{ $json.firstName + ' ' + $json.lastName }}",
+            "Email": "={{ $json.email }}",
+            "Phone": "={{ $json.phone }}",
+            "Title": "={{ $json.title }}",
+            "Company": "={{ $json.company }}",
+            "City": "={{ $json.city }}",
+            "State": "={{ $json.state }}",
+            "LinkedIn URL": "={{ $json.linkedinUrl }}",
+            "AI Score": "={{ $json.score }}",
+            "Score Reason": "={{ $json.scoreReason }}",
+            "Personalization Note": "={{ $json.personalization }}",
+            "Status": "New"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c1d9f015-b616-41a0-82c0-446c9a61d402",
+      "name": "Build Daily Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, 304],
+      "parameters": {
+        "jsCode": "const leads = items.map(item => item.json);\nconst total = leads.length;\nconst byIndustry = {};\n\nfor (const lead of leads) {\n  const ind = lead.industry || 'Unknown';\n  byIndustry[ind] = (byIndustry[ind] || 0) + 1;\n}\n\nconst industryBreakdown = Object.entries(byIndustry)\n  .map(([k, v]) => `  - ${k}: ${v}`)\n  .join('\\n');\n\nconst topLeads = leads\n  .sort((a, b) => b.score - a.score)\n  .slice(0, 5)\n  .map(l => `  • ${l.firstName} ${l.lastName} — ${l.title} @ ${l.company} (Score: ${l.score}/10)\\n    ${l.personalization}`)\n  .join('\\n');\n\nconst body = `DAILY LEAD PROSPECTING DIGEST\\n${new Date().toDateString()}\\n\\n` +\n  `✅ Qualified leads added to Airtable today: ${total}\\n\\n` +\n  `📊 By Industry:\\n${industryBreakdown}\\n\\n` +\n  `🏆 Top 5 Leads:\\n${topLeads}\\n\\n` +\n  `Open Airtable to review the full list.`;\n\nreturn [{ json: { subject: `Lead Digest: ${total} new leads — ${new Date().toDateString()}`, body } }];"
+      }
+    },
+    {
+      "id": "b01ce9da-7e7d-4c93-abef-a365397b6346",
+      "name": "Send Daily Digest Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1584, 304],
+      "parameters": {
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Daily 8am Trigger": {
+      "main": [[
+        { "node": "Search Apollo - Roofing", "type": "main", "index": 0 },
+        { "node": "Search Apollo - HVAC", "type": "main", "index": 0 },
+        { "node": "Search Apollo - Med Spas", "type": "main", "index": 0 },
+        { "node": "Search Apollo - Real Estate", "type": "main", "index": 0 }
+      ]]
+    },
+    "Search Apollo - Roofing": { "main": [[{ "node": "Merge All Leads", "type": "main", "index": 0 }]] },
+    "Search Apollo - HVAC": { "main": [[{ "node": "Merge All Leads", "type": "main", "index": 1 }]] },
+    "Search Apollo - Med Spas": { "main": [[{ "node": "Merge All Leads", "type": "main", "index": 2 }]] },
+    "Search Apollo - Real Estate": { "main": [[{ "node": "Merge All Leads", "type": "main", "index": 3 }]] },
+    "Merge All Leads": { "main": [[{ "node": "Extract Lead Fields", "type": "main", "index": 0 }]] },
+    "Extract Lead Fields": { "main": [[{ "node": "Score Lead with Claude", "type": "main", "index": 0 }]] },
+    "Score Lead with Claude": { "main": [[{ "node": "Parse Claude Score", "type": "main", "index": 0 }]] },
+    "Claude Sonnet": { "ai_languageModel": [[{ "node": "Score Lead with Claude", "type": "ai_languageModel", "index": 0 }]] },
+    "Parse Claude Score": { "main": [[{ "node": "Filter Qualified Leads", "type": "main", "index": 0 }]] },
+    "Filter Qualified Leads": {
+      "main": [
+        [{ "node": "Add Lead to Airtable", "type": "main", "index": 0 }],
+        [{ "node": "Build Daily Digest", "type": "main", "index": 0 }]
+      ]
+    },
+    "Add Lead to Airtable": { "main": [[{ "node": "Build Daily Digest", "type": "main", "index": 0 }]] },
+    "Build Daily Digest": { "main": [[{ "node": "Send Daily Digest Email", "type": "main", "index": 0 }]] }
+  }
+}

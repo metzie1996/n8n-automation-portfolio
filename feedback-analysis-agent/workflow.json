@@ -1,0 +1,252 @@
+{
+  "name": "Feedback Analysis Agent",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "0894b85d-f4a1-44ca-b95c-bbb41462135e",
+      "name": "Google Sheets Trigger",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "documentId": { "__rl": true, "value": "YOUR_FEEDBACK_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "gid=0", "mode": "list", "cachedResultName": "Sheet1" },
+        "event": "rowAdded",
+        "options": {}
+      }
+    },
+    {
+      "id": "8af712e6-7c21-4d71-91cc-a5ecfff11e4f",
+      "name": "Extract Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [208, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "fa275c0c-155f-4d71-b9eb-044d0f97846a", "name": "Name", "value": "={{ $json.Name }}", "type": "string" },
+            { "id": "dcfcac0a-87f4-475c-aa2d-ae57691d309d", "name": "Contact", "value": "={{ $json.Contact }}", "type": "string" },
+            { "id": "998e7adf-1648-47c9-9ece-32e48cca6678", "name": "Feedback", "value": "={{ $json.Feedback }}", "type": "string" },
+            { "id": "74596f80-22dd-4283-a3cd-7a9190f2ec80", "name": "Timestamp", "value": "={{ $json.Timestamp }}", "type": "string" }
+          ]
+        },
+        "options": { "ignoreConversionErrors": true }
+      }
+    },
+    {
+      "id": "c011939d-b5a6-4a1a-8d56-a8f3aca075b3",
+      "name": "AI Categorization",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [416, 0],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Task:\nAnalyze the customer's feedback and determine (1) its category and (2) the relevant business area.\n\nInput:\nFeedback: {{ $json.Feedback }}\n\nValid Categories:\n- question\n- problem\n- suggestion\n- other\n- unknown, if the feedback is missing, empty, irrelevant, or cannot be interpreted\n\nValid Areas:\n- kitchen\n- delivery\n- service\n- other\n- unknown, if the feedback is missing, empty, irrelevant, or cannot be interpreted\n\nInstructions:\n- NEVER create new labels, If unsure → set \"other\"\n- First validate that the feedback text is meaningful (not empty, null, too short to interpret, or containing only non-informative content).\n- If feedback is valid, classify it into one category and one area from the provided lists.\n- If classification is not possible, use the fallback \"unknown\" for the unassignable part(s).\n- Base your decision strictly on the content of the feedback.\n",
+        "hasOutputParser": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "fe8442ae-f1f3-4d6d-b21a-4399cd5218c7",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [272, 208],
+      "parameters": { "options": {} }
+    },
+    {
+      "id": "c2d633b4-69fd-4962-be0d-aeae72da00db",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [592, 208],
+      "parameters": { "jsonSchemaExample": "{\n\"category\": \"question\",\n\"area\": \"kitchen\"\n}\n" }
+    },
+    {
+      "id": "b15600df-6339-4295-9438-c53518d9ae03",
+      "name": "Clarity - Set Values",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [768, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "b6eb41a9-2a68-4ecc-bf9d-829aea010603", "name": "category", "value": "={{ $json.output.category.toLowerCase() }}", "type": "string" },
+            { "id": "78460ba7-0721-4951-b2e5-b157d7e819df", "name": "area", "value": "={{ $json.output.area.toLowerCase() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dd80c7aa-192f-444f-af57-1f4312d8af15",
+      "name": "Update Feedback Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [976, 0],
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_FEEDBACK_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "gid=0", "mode": "list", "cachedResultName": "Sheet1" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ID": "={{ $('Google Sheets Trigger').item.json.ID }}",
+            "Category": "={{ $json.category }}",
+            "Area": "={{ $json.area }}"
+          },
+          "matchingColumns": ["ID"],
+          "schema": [
+            { "id": "ID", "displayName": "ID", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true, "removed": false },
+            { "id": "Timestamp", "displayName": "Timestamp", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Name", "displayName": "Name", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Contact", "displayName": "Contact", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Feedback", "displayName": "Feedback", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Category", "displayName": "Category", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Area", "displayName": "Area", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Responsible", "displayName": "Responsible", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cd02f31d-a9bb-496a-bc09-85143b4eb8fa",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1184, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 3 },
+          "conditions": [
+            { "id": "f01a6648-57fb-4a0f-aa35-6c3b167df1ed", "leftValue": "={{ $('Clarity - Set Values').item.json.category }}", "rightValue": "unknown", "operator": { "type": "string", "operation": "equals", "name": "filter.operator.equals" } },
+            { "id": "4e96fce1-3513-498f-9909-2b5c368eb7c0", "leftValue": "={{ $('Clarity - Set Values').item.json.area }}", "rightValue": "unknown", "operator": { "type": "string", "operation": "equals" } }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d0c9bc0b-557b-459f-8252-acb0a511f713",
+      "name": "Route By Area",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [1392, 96],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 3 },
+                "conditions": [{ "leftValue": "={{ $('Clarity - Set Values').item.json.area }}", "rightValue": "kitchen", "operator": { "type": "string", "operation": "equals" }, "id": "aa095485-19ac-471d-8929-bd0e2a25c09c" }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Kitchen"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 3 },
+                "conditions": [{ "id": "015d5d33-d7f9-44bb-8299-7d0a7625623c", "leftValue": "={{ $('Clarity - Set Values').item.json.area }}", "rightValue": "delivery", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Delivery"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 3 },
+                "conditions": [{ "id": "0d201322-8fe3-4584-80ea-0bb3d65cbf64", "leftValue": "={{ $('Clarity - Set Values').item.json.area }}", "rightValue": "service", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Service"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": { "fallbackOutput": "extra" }
+      }
+    },
+    {
+      "id": "2b0d9993-390e-497b-9611-f80e8b6ed392",
+      "name": "Notify Kitchen Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1600, -112],
+      "parameters": {
+        "sendTo": "kitchen-team@example.com",
+        "subject": "=New Review  {{ $('Clarity - Set Values').item.json.category }}",
+        "emailType": "text",
+        "message": "=Hi team, A new feedback came in:  Feedback: {{ $('Extract Data').item.json.Feedback }} Category: {{ $('Clarity - Set Values').item.json.category }} Area: {{ $('Clarity - Set Values').item.json.area }} Timestamp: {{ $('Extract Data').item.json.Timestamp }}  – Feedback Agent",
+        "options": { "senderName": "Feedback Collector" }
+      }
+    },
+    {
+      "id": "66a2b150-00fa-4923-931f-fbbe0703823a",
+      "name": "Notify Delivery Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1600, 0],
+      "parameters": {
+        "sendTo": "delivery-team@example.com",
+        "subject": "=🔔 New Review {{ $('Clarity - Set Values').item.json.category }}",
+        "emailType": "text",
+        "message": "=Hi team, A new feedback came in:  Feedback: {{ $('Extract Data').item.json.Feedback }} Category: {{ $('Clarity - Set Values').item.json.category }} Area: {{ $('Clarity - Set Values').item.json.area }} Timestamp: {{ $('Extract Data').item.json.Timestamp }}  – Feedback Agent",
+        "options": { "senderName": "Feedback Collector" }
+      }
+    },
+    {
+      "id": "a4bb6b0d-9d4d-4579-a2c3-e458e857fedd",
+      "name": "Notify Service Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1600, 192],
+      "parameters": {
+        "sendTo": "service-team@example.com",
+        "subject": "=🔔 New Review {{ $('Clarity - Set Values').item.json.category }}",
+        "emailType": "text",
+        "message": "=Hi team, A new feedback came in:  Feedback: {{ $('Extract Data').item.json.Feedback }} Category: {{ $('Clarity - Set Values').item.json.category }} Area: {{ $('Clarity - Set Values').item.json.area }} Timestamp: {{ $('Extract Data').item.json.Timestamp }}  – Feedback Agent",
+        "options": { "senderName": "Feedback Collector" }
+      }
+    },
+    {
+      "id": "97c2b87b-bae2-4acd-84c7-b680aa4050bd",
+      "name": "Notify Fallback Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1600, 304],
+      "parameters": {
+        "sendTo": "owner@example.com",
+        "subject": "=🔔 New Review {{ $('Clarity - Set Values').item.json.category }}",
+        "emailType": "text",
+        "message": "=Hi team, A new feedback came in:  Feedback: {{ $('Extract Data').item.json.Feedback }} Category: {{ $('Clarity - Set Values').item.json.category }} Area: {{ $('Clarity - Set Values').item.json.area }} Timestamp: {{ $('Extract Data').item.json.Timestamp }}  – Feedback Agent",
+        "options": { "senderName": "Feedback Collector" }
+      }
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger": { "main": [[{ "node": "Extract Data", "type": "main", "index": 0 }]] },
+    "Extract Data": { "main": [[{ "node": "AI Categorization", "type": "main", "index": 0 }]] },
+    "Google Gemini Chat Model": { "ai_languageModel": [[{ "node": "AI Categorization", "type": "ai_languageModel", "index": 0 }]] },
+    "Structured Output Parser": { "ai_outputParser": [[{ "node": "AI Categorization", "type": "ai_outputParser", "index": 0 }]] },
+    "AI Categorization": { "main": [[{ "node": "Clarity - Set Values", "type": "main", "index": 0 }]] },
+    "Clarity - Set Values": { "main": [[{ "node": "Update Feedback Row", "type": "main", "index": 0 }]] },
+    "Update Feedback Row": { "main": [[{ "node": "If", "type": "main", "index": 0 }]] },
+    "If": { "main": [[], [{ "node": "Route By Area", "type": "main", "index": 0 }]] },
+    "Route By Area": {
+      "main": [
+        [{ "node": "Notify Kitchen Team", "type": "main", "index": 0 }],
+        [{ "node": "Notify Delivery Team", "type": "main", "index": 0 }],
+        [{ "node": "Notify Service Team", "type": "main", "index": 0 }],
+        [{ "node": "Notify Fallback Owner", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

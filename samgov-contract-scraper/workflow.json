@@ -1,0 +1,183 @@
+{
+  "name": "SAM.gov Daily Contract Scraper",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "af7254c7-7624-46a0-bf73-07a596219d13",
+      "name": "Daily 7am Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 192],
+      "parameters": { "rule": { "interval": [{ "field": "cronExpression", "expression": "0 7 * * 1-5" }] } }
+    },
+    {
+      "id": "0bc3fe7b-f85b-49e7-a238-da1b178f78dc",
+      "name": "Fetch 541611 Management Consulting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [224, 0],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.sam.gov/opportunities/v2/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "api_key", "value": "YOUR_SAM_GOV_API_KEY" },
+            { "name": "ncode", "value": "541611" },
+            { "name": "ptype", "value": "o" },
+            { "name": "limit", "value": "25" },
+            { "name": "active", "value": "true" },
+            { "name": "postedFrom", "value": "={{ $now.minus(7, 'days').toFormat('MM/dd/yyyy') }}" },
+            { "name": "postedTo", "value": "={{ $now.toFormat('MM/dd/yyyy') }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "662889fd-92d8-4710-a744-173b9699ef6d",
+      "name": "Fetch 561110 Admin Services",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [224, 192],
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.sam.gov/opportunities/v2/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "api_key", "value": "YOUR_SAM_GOV_API_KEY" },
+            { "name": "ncode", "value": "561110" },
+            { "name": "ptype", "value": "o" },
+            { "name": "limit", "value": "25" },
+            { "name": "active", "value": "true" },
+            { "name": "postedFrom", "value": "={{ $now.minus(7, 'days').toFormat('MM/dd/yyyy') }}" },
+            { "name": "postedTo", "value": "={{ $now.toFormat('MM/dd/yyyy') }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9d4bba8c-8616-4192-866f-666dbf95af1f",
+      "name": "Fetch 561210 Facilities Support",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [224, 384],
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.sam.gov/opportunities/v2/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "api_key", "value": "YOUR_SAM_GOV_API_KEY" },
+            { "name": "ncode", "value": "561210" },
+            { "name": "ptype", "value": "o" },
+            { "name": "limit", "value": "25" },
+            { "name": "active", "value": "true" },
+            { "name": "postedFrom", "value": "={{ $now.minus(7, 'days').toFormat('MM/dd/yyyy') }}" },
+            { "name": "postedTo", "value": "={{ $now.toFormat('MM/dd/yyyy') }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e3b96180-b165-48ad-89a2-1cf1566ff78a",
+      "name": "Merge All NAICS Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [448, 176],
+      "parameters": { "mode": "append", "numberInputs": 3 }
+    },
+    {
+      "id": "a5589cef-ad72-49b1-b2af-6ad215a4baf8",
+      "name": "Extract Score and Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [672, 192],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const TARGET_NAICS = ['541611', '561110', '561210']; const allOpportunities = []; for (const item of items) { const data = item.json; const opps = data.opportunitiesData || (data._embedded && data._embedded.opportunities) || []; for (const opp of opps) { const naics = opp.naicsCode || ''; if (!TARGET_NAICS.includes(naics)) continue; const solNum = opp.solicitationNumber || opp.noticeId || ''; const setAside = (opp.typeOfSetAside || opp.typeOfSetAsideDescription || '').toLowerCase(); const amount = (opp.award && opp.award.amount) || 0; const deadline = opp.responseDeadLine || opp.archiveDate || ''; let score = 0; if (setAside.includes('small business') || setAside.includes('total small')) score += 30; else if (setAside.includes('8(a)') || setAside.includes('8a')) score += 10; else if (setAside.includes('full') || setAside === '' || setAside.includes('open')) score += 5; else score += 15; if (naics === '541611') score += 25; else if (naics === '561110') score += 20; else score += 15; if (amount > 0 && amount <= 250000) score += 20; else if (amount > 250000 && amount <= 500000) score += 15; else if (amount > 500000 && amount <= 2000000) score += 10; else score += 10; if (deadline) { const days = Math.floor((new Date(deadline) - new Date()) / 86400000); if (days >= 21) score += 15; else if (days >= 14) score += 10; else if (days >= 7) score += 5; } const winProb = score >= 70 ? 'High' : score >= 45 ? 'Medium' : 'Low'; const marginPct = naics === '541611' ? 0.35 : naics === '561110' ? 0.25 : 0.20; const estimatedMargin = amount > 0 ? Math.round(amount * marginPct) : 0; let setAsideLabel = 'Full & Open'; if (setAside.includes('small business') || setAside.includes('total small')) setAsideLabel = 'Small Business'; else if (setAside.includes('8(a)') || setAside.includes('8a')) setAsideLabel = '8(a)'; else if (setAside.includes('hubzone')) setAsideLabel = 'HUBZone'; else if (setAside.includes('sdvosb') || setAside.includes('service-disabled')) setAsideLabel = 'SDVOSB'; else if (setAside.includes('wosb') || setAside.includes('women')) setAsideLabel = 'WOSB'; else if (setAside.includes('sole source')) setAsideLabel = 'Sole Source'; if (score >= 30) { allOpportunities.push({ json: { solicitationNumber: solNum, title: opp.title || '', agency: opp.fullParentPathName || opp.departmentName || '', naicsCode: naics, contractValue: amount, estimatedMargin: estimatedMargin, winProb: winProb, setAsideLabel: setAsideLabel, responseDeadline: deadline ? deadline.substring(0, 10) : '', postedDate: (opp.postedDate || '').substring(0, 10), samLink: opp.uiLink || ('https://sam.gov/opp/' + (opp.noticeId || '') + '/view'), notes: 'Score: ' + score + '/100 | NAICS: ' + naics } }); } } } const seen = new Set(); const deduped = allOpportunities.filter(function(i) { const k = i.json.solicitationNumber; if (!k || seen.has(k)) return false; seen.add(k); return true; }); return deduped.length > 0 ? deduped : [{ json: { noResults: true, title: 'NO_RESULTS' } }];"
+      }
+    },
+    {
+      "id": "dcb1b32e-388d-447c-b942-91ce5193d4e1",
+      "name": "Any Qualifying Contracts",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [896, 192],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "leftValue": "={{ $json.noResults }}", "operator": { "type": "boolean", "operation": "notEquals" }, "rightValue": true }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "3144e332-89a9-40a2-8cbe-f89181bc354f",
+      "name": "Push to Airtable Contract Pipeline",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [1120, 96],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": { "__rl": true, "mode": "id", "value": "YOUR_AIRTABLE_BASE_ID" },
+        "table": { "__rl": true, "mode": "id", "value": "YOUR_CONTRACT_PIPELINE_TABLE_ID" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Title": "={{ $json.title }}",
+            "Solicitation Number": "={{ $json.solicitationNumber }}",
+            "Agency": "={{ $json.agency }}",
+            "NAICS": "={{ $json.naicsCode }}",
+            "Contract Value": "={{ $json.contractValue }}",
+            "Estimated Margin": "={{ $json.estimatedMargin }}",
+            "Status": "Identified",
+            "Win Probability": "={{ $json.winProb }}",
+            "Response Deadline": "={{ $json.responseDeadline }}",
+            "Posted Date": "={{ $json.postedDate }}",
+            "SAM Link": "={{ $json.samLink }}",
+            "Set-Aside": "={{ $json.setAsideLabel }}",
+            "Notes": "={{ $json.notes }}"
+          }
+        },
+        "options": { "typecast": true }
+      }
+    },
+    {
+      "id": "dc428ae8-c688-4c6c-ac4b-13800b750087",
+      "name": "Log No Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 288],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { message: 'No qualifying contracts found today for NAICS 541611, 561110, 561210' } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Daily 7am Trigger": {
+      "main": [[
+        { "node": "Fetch 541611 Management Consulting", "type": "main", "index": 0 },
+        { "node": "Fetch 561110 Admin Services", "type": "main", "index": 0 },
+        { "node": "Fetch 561210 Facilities Support", "type": "main", "index": 0 }
+      ]]
+    },
+    "Fetch 541611 Management Consulting": { "main": [[{ "node": "Merge All NAICS Results", "type": "main", "index": 0 }]] },
+    "Fetch 561110 Admin Services": { "main": [[{ "node": "Merge All NAICS Results", "type": "main", "index": 1 }]] },
+    "Fetch 561210 Facilities Support": { "main": [[{ "node": "Merge All NAICS Results", "type": "main", "index": 2 }]] },
+    "Merge All NAICS Results": { "main": [[{ "node": "Extract Score and Filter", "type": "main", "index": 0 }]] },
+    "Extract Score and Filter": { "main": [[{ "node": "Any Qualifying Contracts", "type": "main", "index": 0 }]] },
+    "Any Qualifying Contracts": {
+      "main": [
+        [{ "node": "Push to Airtable Contract Pipeline", "type": "main", "index": 0 }],
+        [{ "node": "Log No Results", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}
